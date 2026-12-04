@@ -33,8 +33,10 @@ type App struct {
 	store      *Store
 	chave      []byte
 	agora      func() time.Time
-	seguro     bool // cookie somente por HTTPS
-	temporario bool // dados se perdem ao reiniciar (Heroku)
+	seguro     bool   // cookie somente por HTTPS
+	temporario bool   // dados se perdem ao reiniciar (Heroku)
+	baseURL    string // endereço público, usado no retorno das redes
+	provedores []Provedor
 
 	mu         sync.Mutex
 	tentativas map[string][]time.Time
@@ -122,6 +124,14 @@ func (a *App) bloqueado(email string) bool {
 	return false
 }
 
+// criarUsuario grava o usuário com as categorias iniciais.
+func criarUsuario(b *Banco, u Usuario) {
+	b.Usuarios = append(b.Usuarios, u)
+	for _, n := range []string{"Moradia", "Alimentação", "Transporte", "Saúde", "Educação", "Lazer", "Salário", "Outros"} {
+		b.Itens["categories"] = append(b.Itens["categories"], Item{"id": novoID(), "userId": u.ID, "name": n})
+	}
+}
+
 func (a *App) registrar(w http.ResponseWriter, r *http.Request) {
 	m, err := corpo(w, r)
 	if err != nil {
@@ -146,10 +156,7 @@ func (a *App) registrar(w http.ResponseWriter, r *http.Request) {
 				return falha{409, "E-mail já cadastrado"}
 			}
 		}
-		b.Usuarios = append(b.Usuarios, u)
-		for _, n := range []string{"Moradia", "Alimentação", "Transporte", "Saúde", "Educação", "Lazer", "Salário", "Outros"} {
-			b.Itens["categories"] = append(b.Itens["categories"], Item{"id": novoID(), "userId": u.ID, "name": n})
-		}
+		criarUsuario(b, u)
 		return nil
 	})
 	if err != nil {
@@ -282,8 +289,14 @@ func (a *App) rotas() http.Handler {
 	}
 	mux.Handle("GET /", http.FileServerFS(web))
 	mux.HandleFunc("GET /api/info", func(w http.ResponseWriter, _ *http.Request) {
-		responder(w, 200, map[string]bool{"temporary": a.temporario})
+		redes := []map[string]string{}
+		for _, p := range a.provedores {
+			redes = append(redes, map[string]string{"id": p.ID, "name": p.Nome})
+		}
+		responder(w, 200, map[string]any{"temporary": a.temporario, "providers": redes})
 	})
+	mux.HandleFunc("GET /api/auth/{provedor}/start", a.iniciarSocial)
+	mux.HandleFunc("GET /api/auth/{provedor}/callback", a.retornoSocial)
 	mux.HandleFunc("POST /api/auth/register", a.registrar)
 	mux.HandleFunc("POST /api/auth/login", a.login)
 	mux.HandleFunc("POST /api/auth/logout", func(w http.ResponseWriter, r *http.Request) {

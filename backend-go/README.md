@@ -12,6 +12,24 @@ Os dados ficam em `data/banco.json` (fora do git).
 Variáveis opcionais: `ADDR`, `DATA_DIR`, `JWT_SECRET` (32+ caracteres),
 `COOKIE_SECURE=1` (publicação com HTTPS fora do Heroku).
 
+## Login com Google, Facebook e X
+
+Cada botão aparece só quando a rede tem credenciais nas variáveis de ambiente.
+Crie um app no painel de desenvolvedor de cada uma e cadastre o endereço de retorno
+`BASE_URL/api/auth/REDE/callback` (`google`, `facebook` ou `x`).
+
+| Rede | Painel | Variáveis |
+|---|---|---|
+| Google | console.cloud.google.com (cliente OAuth, aplicativo web) | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` |
+| Facebook | developers.facebook.com (Facebook Login) | `FACEBOOK_CLIENT_ID`, `FACEBOOK_CLIENT_SECRET` |
+| X | developer.x.com (OAuth 2.0, cliente confidencial) | `X_CLIENT_ID`, `X_CLIENT_SECRET` |
+
+`BASE_URL` é `http://127.0.0.1:8083` por padrão. No Heroku, use a URL `https://` do app.
+Se o painel recusar o endereço local, tente `BASE_URL=http://localhost:8083`.
+Nunca grave segredos no repositório.
+
+Contas de redes diferentes, ou com senha, não são unidas automaticamente.
+
 ## Publicar no Heroku (somente demonstração)
 
 **Os dados são apagados a cada reinício ou deploy do dyno**, porque ficam em

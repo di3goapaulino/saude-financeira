@@ -7,6 +7,8 @@ header{display:flex;justify-content:space-between;align-items:center;gap:12px;pa
 nav{max-width:960px;margin:auto;padding:8px 16px;display:flex;gap:6px;overflow-x:auto}
 button,input,select{font:inherit;border-radius:8px;border:1px solid var(--line);padding:8px 12px;background:var(--card);color:var(--fg)}
 button{cursor:pointer;white-space:nowrap}
+.social{display:grid;gap:10px}
+a.button{border:1px solid var(--line);border-radius:8px;padding:8px 12px;text-align:center;color:var(--fg);text-decoration:none}
 .primary,nav .on{background:var(--acc);border-color:var(--acc);color:var(--card)}
 .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px}
 .card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px;margin-bottom:12px}

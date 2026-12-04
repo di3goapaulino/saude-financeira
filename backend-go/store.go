@@ -15,6 +15,7 @@ type Item map[string]any
 type Usuario struct {
 	ID, Nome, Email string
 	Sal, Hash       []byte
+	Identidades     []string // "rede:id" de quem entra por rede social
 }
 
 type Banco struct {

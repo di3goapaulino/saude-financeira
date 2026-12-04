@@ -1,6 +1,6 @@
 "use strict";
 const app = document.getElementById("app");
-let me = null, page = "dashboard", temporary = false;
+let me = null, page = "dashboard", temporary = false, providers = [];
 const brl = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" });
 
 // el cria elementos; textos do usuário nunca são interpretados como HTML.
@@ -42,7 +42,12 @@ function showAuth(register = false) {
   const email = el("input", { name: "email", type: "email", required: true, autocomplete: "email" });
   const password = el("input", { name: "password", type: "password", required: true, minLength: register ? 8 : 1,
     autocomplete: register ? "new-password" : "current-password" });
-  const error = el("div", { className: "bad", role: "alert" });
+  const error = el("div", { className: "bad", role: "alert" },
+    { social: "Não foi possível entrar pela rede social. Tente novamente.",
+      email: "Já existe uma conta com esse e-mail. Entre da forma que usou no cadastro." }[
+      new URLSearchParams(location.search).get("erro")] || "");
+  history.replaceState(null, "", "/");
+  const social = providers.map(p => el("a", { className: "button", href: "/api/auth/" + p.id + "/start" }, "Continuar com " + p.name));
   const form = el("form", {},
     register && el("label", {}, "Nome", name),
     el("label", {}, "E-mail", email),
@@ -56,7 +61,8 @@ function showAuth(register = false) {
   });
   app.replaceChildren(el("main", { className: "auth card" }, el("h1", {}, "Saúde Financeira"),
     el("p", { className: "mute" }, register ? "Crie sua conta para começar." : "Entre para ver seu painel."),
-    demoNotice(), form));
+    demoNotice(), form,
+    ...(social.length ? [el("p", { className: "mute" }, "ou"), el("div", { className: "social" }, ...social)] : [])));
 }
 
 async function show(next) {
@@ -227,7 +233,7 @@ async function list(main, res) {
 }
 
 async function start() {
-  try { temporary = (await api("GET", "info")).temporary; } catch { /* segue sem o aviso */ }
+  try { ({ temporary, providers } = await api("GET", "info")); } catch { /* segue sem o aviso */ }
   try { me = await api("GET", "me"); } catch { return showAuth(); }
   await show("dashboard");
 }

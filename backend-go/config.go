@@ -3,12 +3,14 @@ package main
 import (
 	"errors"
 	"net/http"
+	"strings"
 )
 
 type Config struct {
 	Heroku   bool
 	Endereco string
 	Seguro   bool // cookie somente por HTTPS
+	BaseURL  string
 }
 
 // configurar lê o ambiente. No Heroku (variável DYNO) a porta vem de PORT,
@@ -24,6 +26,13 @@ func configurar(env func(string) string) (Config, error) {
 	}
 	if v := env("ADDR"); v != "" {
 		c.Endereco = v
+	}
+	c.BaseURL = strings.TrimRight(env("BASE_URL"), "/")
+	if c.BaseURL == "" {
+		if c.Heroku && len(provedores(env)) > 0 {
+			return c, errors.New("defina BASE_URL para usar o login por rede social")
+		}
+		c.BaseURL = "http://127.0.0.1:8083"
 	}
 	return c, nil
 }

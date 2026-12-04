@@ -54,6 +54,7 @@ func main() {
 		log.Fatal(err)
 	}
 	app := &App{store: store, chave: chave, seguro: cfg.Seguro, temporario: cfg.Heroku,
+		baseURL: cfg.BaseURL, provedores: provedores(os.Getenv),
 		agora: func() time.Time { return time.Now().In(local) }, tentativas: map[string][]time.Time{}}
 	rotas := app.rotas()
 	if cfg.Heroku {

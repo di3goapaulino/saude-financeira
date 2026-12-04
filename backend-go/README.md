@@ -10,7 +10,24 @@ orçamentos e categorias) e dashboard como página inicial. Requer Go 1.24+.
 Os dados ficam em `data/banco.json` (fora do git).
 
 Variáveis opcionais: `ADDR`, `DATA_DIR`, `JWT_SECRET` (32+ caracteres),
-`COOKIE_SECURE=1` (obrigatório se publicado com HTTPS).
+`COOKIE_SECURE=1` (publicação com HTTPS fora do Heroku).
+
+## Publicar no Heroku (somente demonstração)
+
+**Os dados são apagados a cada reinício ou deploy do dyno**, porque ficam em
+arquivo. Não use dados reais. O cadastro é aberto a quem tiver o endereço.
+
+Na raiz do repositório, na branch `mvp/go`:
+
+    heroku login
+    heroku create NOME-DO-APP
+    heroku buildpacks:set heroku/go
+    heroku config:set JWT_SECRET="$(openssl rand -hex 32)" GOVERSION=go1.26
+    git subtree push --prefix backend-go heroku main
+    heroku open
+
+O `subtree push` envia só a pasta `backend-go`, que vira a raiz do app.
+Use um app novo; o app do backend Java não deve ser reaproveitado.
 
 ## Regras do dashboard
 

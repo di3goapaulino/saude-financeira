@@ -30,10 +30,11 @@ func (f falha) Error() string { return f.msg }
 var naoEncontrado = falha{404, "Registro não encontrado"}
 
 type App struct {
-	store  *Store
-	chave  []byte
-	agora  func() time.Time
-	seguro bool // cookie somente por HTTPS
+	store      *Store
+	chave      []byte
+	agora      func() time.Time
+	seguro     bool // cookie somente por HTTPS
+	temporario bool // dados se perdem ao reiniciar (Heroku)
 
 	mu         sync.Mutex
 	tentativas map[string][]time.Time
@@ -280,6 +281,9 @@ func (a *App) rotas() http.Handler {
 		panic(err)
 	}
 	mux.Handle("GET /", http.FileServerFS(web))
+	mux.HandleFunc("GET /api/info", func(w http.ResponseWriter, _ *http.Request) {
+		responder(w, 200, map[string]bool{"temporary": a.temporario})
+	})
 	mux.HandleFunc("POST /api/auth/register", a.registrar)
 	mux.HandleFunc("POST /api/auth/login", a.login)
 	mux.HandleFunc("POST /api/auth/logout", func(w http.ResponseWriter, r *http.Request) {

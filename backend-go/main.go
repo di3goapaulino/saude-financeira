@@ -41,6 +41,10 @@ func main() {
 		log.Fatal(err)
 	}
 	dir := cmp.Or(os.Getenv("DATA_DIR"), "data")
+	cfg, err := configurar(os.Getenv)
+	if err != nil {
+		log.Fatal(err)
+	}
 	store, err := abrirStore(filepath.Join(dir, "banco.json"))
 	if err != nil {
 		log.Fatal(err)
@@ -49,11 +53,14 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	app := &App{store: store, chave: chave, seguro: os.Getenv("COOKIE_SECURE") == "1",
+	app := &App{store: store, chave: chave, seguro: cfg.Seguro, temporario: cfg.Heroku,
 		agora: func() time.Time { return time.Now().In(local) }, tentativas: map[string][]time.Time{}}
-	endereco := cmp.Or(os.Getenv("ADDR"), "127.0.0.1:8083")
-	log.Println("abra http://" + endereco)
-	srv := &http.Server{Addr: endereco, Handler: app.rotas(), ReadHeaderTimeout: 5 * time.Second,
+	rotas := app.rotas()
+	if cfg.Heroku {
+		rotas = exigirHTTPS(rotas)
+	}
+	log.Println("ouvindo em " + cfg.Endereco)
+	srv := &http.Server{Addr: cfg.Endereco, Handler: rotas, ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout: 15 * time.Second, WriteTimeout: 30 * time.Second}
 	log.Fatal(srv.ListenAndServe())
 }

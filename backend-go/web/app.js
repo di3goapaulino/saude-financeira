@@ -1,6 +1,6 @@
 "use strict";
 const app = document.getElementById("app");
-let me = null, page = "dashboard";
+let me = null, page = "dashboard", temporary = false;
 const brl = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" });
 
 // el cria elementos; textos do usuário nunca são interpretados como HTML.
@@ -22,6 +22,9 @@ async function api(method, path, body) {
   }
   return data;
 }
+
+const demoNotice = () => temporary && el("div", { className: "card bad", role: "note" },
+  "Versão de demonstração: cadastros e dados são apagados quando o servidor reinicia. Não use informações reais.");
 
 function onSubmit(form, errorBox, action) {
   form.onsubmit = async ev => {
@@ -52,12 +55,13 @@ function showAuth(register = false) {
     await start();
   });
   app.replaceChildren(el("main", { className: "auth card" }, el("h1", {}, "Saúde Financeira"),
-    el("p", { className: "mute" }, register ? "Crie sua conta para começar." : "Entre para ver seu painel."), form));
+    el("p", { className: "mute" }, register ? "Crie sua conta para começar." : "Entre para ver seu painel."),
+    demoNotice(), form));
 }
 
 async function show(next) {
   page = next;
-  const main = el("main");
+  const main = el("main", {}, ...[demoNotice()].filter(Boolean));
   const tab = (id, title) => el("button", { className: page === id ? "on" : "", onclick: () => show(id) }, title);
   app.replaceChildren(
     el("header", {}, el("h1", {}, "Olá, " + me.name),
@@ -223,6 +227,7 @@ async function list(main, res) {
 }
 
 async function start() {
+  try { temporary = (await api("GET", "info")).temporary; } catch { /* segue sem o aviso */ }
   try { me = await api("GET", "me"); } catch { return showAuth(); }
   await show("dashboard");
 }

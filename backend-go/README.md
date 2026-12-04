@@ -1,23 +1,25 @@
-# Piloto em Go
+# Saúde Financeira — MVP em Go
 
-Experimento ao lado do backend Java. Usa só a biblioteca padrão e dados em memória.
+Cadastro e login, CRUD (lançamentos, contas, cartões, empréstimos, assinaturas,
+orçamentos e categorias) e dashboard como página inicial. Requer Go 1.24+.
 
     cd backend-go
     go test ./...
-    go run .          # mostra um token e sobe em http://localhost:8083
+    go run .          # abra http://127.0.0.1:8083
 
-    curl -H "Authorization: Bearer TOKEN" http://localhost:8083/api/dashboard/summary
-    curl -H "Authorization: Bearer TOKEN" http://localhost:8083/api/accounts/1
+Os dados ficam em `data/banco.json` (fora do git).
 
-Coberto: resumo do dashboard e consulta de conta por ID.
-Falta: MongoDB, cadastro/login (bcrypt) e os demais endpoints.
+Variáveis opcionais: `ADDR`, `DATA_DIR`, `JWT_SECRET` (32+ caracteres),
+`COOKIE_SECURE=1` (obrigatório se publicado com HTTPS).
 
-Diferenças em relação ao Java:
-- dinheiro em centavos (inteiro);
-- só despesas (EXPENSE) entram nos gastos do mês;
-- conta só é visível ao dono;
-- sem segredo JWT padrão no código;
-- datas no fuso America/Sao_Paulo.
+## Regras do dashboard
 
-Os tokens deste piloto ainda não são intercambiáveis com os do Java
-(o Java trata o segredo como Base64).
+- Disponível por dia = (saldo − assinaturas a vencer − parcelas − fatura usada
+  dos cartões) ÷ dias restantes no mês.
+- Parcelas e cartões são sempre considerados pendentes (não há controle de pagamento).
+- Lançamentos não alteram o saldo das contas; o saldo é informado pelo usuário.
+
+## Limites do MVP
+
+Arquivo JSON em vez de MongoDB (uma instância só); sem recuperação de senha,
+sem IR e sem IA. Não é compatível com os dados do backend Java.

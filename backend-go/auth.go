@@ -2,6 +2,8 @@ package main
 
 import (
 	"crypto/hmac"
+	"crypto/pbkdf2"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
@@ -14,14 +16,30 @@ var errToken = errors.New("token inválido")
 
 var b64 = base64.RawURLEncoding
 
+const iteracoes = 600_000
+
+func hashSenha(senha string, sal []byte) []byte {
+	h, err := pbkdf2.Key(sha256.New, senha, sal, iteracoes, 32)
+	if err != nil {
+		panic(err)
+	}
+	return h
+}
+
+func novaSenha(senha string) (sal, hash []byte) {
+	sal = make([]byte, 16)
+	rand.Read(sal)
+	return sal, hashSenha(senha, sal)
+}
+
 func assinar(msg string, chave []byte) []byte {
 	h := hmac.New(sha256.New, chave)
 	h.Write([]byte(msg))
 	return h.Sum(nil)
 }
 
-func gerarToken(email string, chave []byte, exp time.Time) string {
-	claims, _ := json.Marshal(map[string]any{"sub": email, "role": "USER", "exp": exp.Unix()})
+func gerarToken(userID string, chave []byte, exp time.Time) string {
+	claims, _ := json.Marshal(map[string]any{"sub": userID, "exp": exp.Unix()})
 	msg := b64.EncodeToString([]byte(`{"alg":"HS256"}`)) + "." + b64.EncodeToString(claims)
 	return msg + "." + b64.EncodeToString(assinar(msg, chave))
 }

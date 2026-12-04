@@ -11,7 +11,7 @@ import (
 type Campo struct {
 	Nome     string  `json:"name"`
 	Rotulo   string  `json:"label"`
-	Tipo     string  `json:"type"` // text, money, int, date, bool, select, category
+	Tipo     string  `json:"type"` // text, money, int, date, bool, select, category, account
 	Min      int64   `json:"min,omitempty"`
 	Max      int64   `json:"max,omitempty"`
 	Opcoes   []Opcao `json:"options,omitempty"`
@@ -43,6 +43,7 @@ var recursos = []Recurso{
 		{Nome: "type", Rotulo: "Tipo", Tipo: "select", Opcoes: []Opcao{{"EXPENSE", "Despesa"}, {"INCOME", "Receita"}}},
 		{Nome: "categoryId", Rotulo: "Categoria", Tipo: "category"},
 		{Nome: "date", Rotulo: "Data", Tipo: "date"},
+		{Nome: "accountId", Rotulo: "Conta", Tipo: "account"},
 	}},
 	{"accounts", "Contas", []Campo{
 		texto("name", "Nome"), texto("bank", "Banco"),
@@ -89,6 +90,12 @@ func (r Recurso) validar(in map[string]any) (Item, error) {
 		v := in[c.Nome]
 		erro := fmt.Errorf("Campo %q inválido", c.Rotulo)
 		switch c.Tipo {
+		case "account": // opcional: sem conta, o saldo não muda
+			s, ok := v.(string)
+			if v != nil && !ok {
+				return nil, erro
+			}
+			out[c.Nome] = s
 		case "text", "select", "date", "category":
 			s, ok := v.(string)
 			s = strings.TrimSpace(s)

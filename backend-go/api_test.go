@@ -80,3 +80,55 @@ func TestFluxo(t *testing.T) {
 	}
 	chamar(t, h, nil, "POST", "/api/auth/login", `{"email":"bia@x.com","password":"errada"}`, 429)
 }
+
+func TestSaldo(t *testing.T) {
+	h := novoApp(t, filepath.Join(t.TempDir(), "banco.json")).rotas()
+	_, ana := chamar(t, h, nil, "POST", "/api/auth/register", `{"name":"Ana","email":"ana@x.com","password":"segredo123"}`, 200)
+	_, bia := chamar(t, h, nil, "POST", "/api/auth/register", `{"name":"Bia","email":"bia@x.com","password":"segredo123"}`, 200)
+	novaConta := func(c *http.Cookie) string {
+		m, _ := chamar(t, h, c, "POST", "/api/accounts", `{"name":"CC","bank":"B","currentBalance":1000}`, 201)
+		return m["id"].(string)
+	}
+	a, b, alheia := novaConta(ana), novaConta(ana), novaConta(bia)
+	var categoria string
+	{
+		req := httptest.NewRequest("GET", "/api/categories", nil)
+		req.AddCookie(ana)
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, req)
+		var cs []Item
+		json.Unmarshal(w.Body.Bytes(), &cs)
+		categoria = cs[0]["id"].(string)
+	}
+	corpoT := func(valor, tipo, conta, data string) string {
+		return `{"description":"x","amount":` + valor + `,"type":"` + tipo + `","categoryId":"` + categoria +
+			`","accountId":"` + conta + `","date":"` + data + `"}`
+	}
+	saldo := func(c *http.Cookie, id string, quer float64) {
+		t.Helper()
+		m, _ := chamar(t, h, c, "GET", "/api/accounts/"+id, "", 200)
+		if m["currentBalance"] != quer {
+			t.Fatalf("saldo %v, esperado %v", m["currentBalance"], quer)
+		}
+	}
+	m, _ := chamar(t, h, ana, "POST", "/api/transactions", corpoT("100.10", "EXPENSE", a, "2026-12-03"), 201)
+	url := "/api/transactions/" + m["id"].(string)
+	saldo(ana, a, 899.90)
+	chamar(t, h, ana, "PUT", url, corpoT("200", "EXPENSE", a, "2026-12-03"), 200)
+	saldo(ana, a, 800)
+	chamar(t, h, ana, "PUT", url, corpoT("200", "INCOME", b, "2026-12-03"), 200)
+	saldo(ana, a, 1000)
+	saldo(ana, b, 1200)
+	// Operações recusadas não mexem em saldo.
+	chamar(t, h, ana, "PUT", url, corpoT("5", "EXPENSE", alheia, "2026-12-03"), 400)
+	chamar(t, h, ana, "PUT", url, corpoT("5", "EXPENSE", a, "2026-12-04"), 400)
+	chamar(t, h, bia, "DELETE", url, "", 404)
+	chamar(t, h, ana, "DELETE", "/api/accounts/"+b, "", 409)
+	saldo(ana, b, 1200)
+	saldo(bia, alheia, 1000)
+	chamar(t, h, ana, "PUT", url, corpoT("200", "INCOME", "", "2026-12-03"), 200)
+	saldo(ana, b, 1000)
+	chamar(t, h, ana, "PUT", url, corpoT("50", "EXPENSE", a, "2026-12-03"), 200)
+	chamar(t, h, ana, "DELETE", url, "", 204)
+	saldo(ana, a, 1000)
+}

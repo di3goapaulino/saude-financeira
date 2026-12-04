@@ -108,8 +108,15 @@ function today() {
   return new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo" }).format(new Date());
 }
 
-function input(field, value, categories) {
+function input(field, value, categories, accounts, editing) {
   const props = { name: field.name, required: true };
+  if (field.type === "account") {
+    const s = el("select", { name: field.name },
+      el("option", { value: "" }, "Nenhuma (não altera o saldo)"),
+      ...accounts.map(a => el("option", { value: a.id }, a.name + " · " + a.bank)));
+    s.value = editing ? value ?? "" : accounts[0]?.id ?? "";
+    return s;
+  }
   if (field.type === "select" || field.type === "category") {
     const options = field.type === "select" ? field.options : categories.map(c => ({ value: c.id, label: c.name }));
     const s = el("select", props, ...options.map(o => el("option", { value: o.value }, o.label)));
@@ -128,7 +135,8 @@ function input(field, value, categories) {
   return i;
 }
 
-function describe(field, value, categories) {
+function describe(field, value, categories, accounts) {
+  if (field.type === "account") return accounts.find(a => a.id === value)?.name ?? "Nenhuma";
   if (field.type === "money") return brl.format(value);
   if (field.type === "bool") return value ? "Sim" : "Não";
   if (field.type === "select") return field.options.find(o => o.value === value)?.label ?? value;
@@ -138,12 +146,12 @@ function describe(field, value, categories) {
 }
 
 async function list(main, res) {
-  const [items, categories] = await Promise.all([api("GET", res.name), api("GET", "categories")]);
+  const [items, categories, accounts] = await Promise.all([res.name, "categories", "accounts"].map(n => api("GET", n)));
   if (res.name === "transactions") items.sort((a, b) => b.date.localeCompare(a.date));
   const box = el("div");
   const edit = item => {
     const error = el("div", { className: "bad", role: "alert" });
-    const inputs = res.fields.map(f => [f, input(f, item?.[f.name], categories)]);
+    const inputs = res.fields.map(f => [f, input(f, item?.[f.name], categories, accounts, Boolean(item))]);
     const form = el("form", { className: "card" },
       el("h2", {}, item ? "Editar" : "Novo cadastro"),
       ...inputs.map(([f, i]) => f.type === "bool" ? el("label", { className: "check" }, i, f.label) : el("label", {}, f.label, i)),
@@ -169,7 +177,7 @@ async function list(main, res) {
     box,
     ...(items.length ? items.map(item => el("div", { className: "card row" },
       el("div", {}, ...res.fields.map((f, n) => el("div", { className: n ? "mute" : "" },
-        n ? f.label + ": " + describe(f, item[f.name], categories) : describe(f, item[f.name], categories)))),
+        n ? f.label + ": " + describe(f, item[f.name], categories, accounts) : describe(f, item[f.name], categories, accounts)))),
       el("div", {}, el("button", { onclick: () => edit(item) }, "Editar"), " ",
         el("button", { className: "bad", onclick: () => remove(item) }, "Excluir"))))
       : [el("p", { className: "mute" }, "Nada cadastrado ainda.")]));

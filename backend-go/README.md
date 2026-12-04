@@ -17,7 +17,11 @@ Variáveis opcionais: `ADDR`, `DATA_DIR`, `JWT_SECRET` (32+ caracteres),
 - Disponível por dia = (saldo − assinaturas a vencer − parcelas − fatura usada
   dos cartões) ÷ dias restantes no mês.
 - Parcelas e cartões são sempre considerados pendentes (não há controle de pagamento).
-- Lançamentos não alteram o saldo das contas; o saldo é informado pelo usuário.
+- Lançamento com conta atualiza o saldo: receita soma, despesa subtrai.
+  Editar ou excluir o lançamento corrige o saldo.
+- Lançamento sem conta (ex.: compra no cartão) não altera saldo.
+- Lançamento com data futura não pode ser vinculado a uma conta.
+- Editar o saldo de uma conta serve como ajuste manual.
 
 ## Limites do MVP
 

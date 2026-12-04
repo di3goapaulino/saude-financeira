@@ -215,10 +215,25 @@ func (a *App) salvar(rec Recurso, userID, id string, in map[string]any) (Item, e
 			func(c Item) bool { return c["id"] == it["categoryId"] }) {
 			return falha{400, "Categoria inexistente"}
 		}
+		if rec.Nome == "transactions" && temConta(it) {
+			if !slices.ContainsFunc(b.doUsuario("accounts", userID),
+				func(c Item) bool { return c["id"] == it["accountId"] }) {
+				return falha{400, "Conta inexistente"}
+			}
+			if it["date"].(string) > a.agora().Format(time.DateOnly) {
+				return falha{400, "Lançamento com data futura não pode alterar o saldo. Deixe sem conta"}
+			}
+		}
 		if rec.Nome == "budgets" && slices.ContainsFunc(b.doUsuario("budgets", userID), func(o Item) bool {
 			return o["id"] != id && centavos(o["month"]) == centavos(it["month"]) && centavos(o["year"]) == centavos(it["year"])
 		}) {
 			return falha{409, "Já existe um orçamento para esse mês"}
+		}
+		if rec.Nome == "transactions" {
+			if posicao >= 0 {
+				ajustarSaldo(b, b.Itens[rec.Nome][posicao], -1)
+			}
+			ajustarSaldo(b, it, 1)
 		}
 		if id == "" {
 			it["id"] = novoID()
@@ -241,6 +256,13 @@ func (a *App) excluir(rec Recurso, userID, id string) error {
 		if rec.Nome == "categories" && slices.ContainsFunc(b.doUsuario("transactions", userID),
 			func(t Item) bool { return t["categoryId"] == id }) {
 			return falha{409, "Categoria em uso por lançamentos"}
+		}
+		if rec.Nome == "accounts" && slices.ContainsFunc(b.doUsuario("transactions", userID),
+			func(t Item) bool { return t["accountId"] == id }) {
+			return falha{409, "Conta em uso por lançamentos"}
+		}
+		if rec.Nome == "transactions" {
+			ajustarSaldo(b, b.Itens[rec.Nome][i], -1)
 		}
 		b.Itens[rec.Nome] = slices.Delete(b.Itens[rec.Nome], i, i+1)
 		return nil

@@ -211,6 +211,9 @@ func (a *App) salvar(rec Recurso, userID, id string, in map[string]any) (Item, e
 		if id != "" && posicao < 0 {
 			return naoEncontrado
 		}
+		if rec.Nome == "transactions" && posicao >= 0 && b.Itens[rec.Nome][posicao]["paidKind"] != nil {
+			return falha{409, "Pagamento não pode ser editado. Exclua e registre novamente"}
+		}
 		if rec.Nome == "transactions" && !slices.ContainsFunc(b.doUsuario("categories", userID),
 			func(c Item) bool { return c["id"] == it["categoryId"] }) {
 			return falha{400, "Categoria inexistente"}
@@ -263,6 +266,7 @@ func (a *App) excluir(rec Recurso, userID, id string) error {
 		}
 		if rec.Nome == "transactions" {
 			ajustarSaldo(b, b.Itens[rec.Nome][i], -1)
+			desfazerPagamento(b, b.Itens[rec.Nome][i])
 		}
 		b.Itens[rec.Nome] = slices.Delete(b.Itens[rec.Nome], i, i+1)
 		return nil
@@ -357,6 +361,7 @@ func (a *App) rotas() http.Handler {
 		}
 	}
 	com("POST /api/{recurso}", gravar(201))
+	com("POST /api/{recurso}/{id}/pay", a.rotaPagar)
 	com("PUT /api/{recurso}/{id}", gravar(200))
 	com("DELETE /api/{recurso}/{id}", func(w http.ResponseWriter, r *http.Request, u Usuario, rec Recurso) {
 		if err := a.excluir(rec, u.ID, r.PathValue("id")); err != nil {

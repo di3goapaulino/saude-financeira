@@ -85,7 +85,10 @@ async function dashboard(main) {
     empty && el("div", { className: "card" }, "Comece cadastrando uma conta e seu primeiro lançamento."),
     ...d.alerts.map(a => el("div", { className: "card bad", role: "alert" }, "⚠ " + a)),
     stat("Disponível por dia até o fim do mês", d.dailyAvailableAmount,
-      "Saldo menos " + brl.format(d.pendingCommitments) + " a pagar (assinaturas a vencer, parcelas e cartões)", "card hero"),
+      "Saldo menos " + brl.format(d.pendingCommitments) + " ainda a pagar neste mês", "card hero"),
+    el("h2", {}, "A pagar"),
+    ...(d.pending.length ? d.pending.map(pendingCard)
+      : [el("div", { className: "card mute" }, "Nada pendente neste mês.")]),
     el("div", { className: "grid" },
       stat("Saldo em contas", d.currentBalance),
       stat("Receitas do mês", d.monthIncome),
@@ -102,6 +105,42 @@ async function dashboard(main) {
       ? d.expensesByCategory.map(c => bar(c.name, c.amount, d.monthExpense, brl.format(c.amount)))
       : [el("span", { className: "mute" }, "Nenhuma despesa neste mês.")])),
   ].filter(Boolean));
+}
+
+const kinds = { subscriptions: "Assinatura", loans: "Parcela de empréstimo", cards: "Fatura do cartão" };
+
+function pendingCard(p) {
+  const card = el("div", { className: "card" });
+  const summary = () => card.replaceChildren(el("div", { className: "row" },
+    el("div", {}, p.name, el("div", { className: "mute" }, kinds[p.kind] + " · " + brl.format(p.amount))),
+    el("button", { onclick: open }, "Pagar")));
+  const open = async () => {
+    let accounts, categories;
+    try { [accounts, categories] = await Promise.all([api("GET", "accounts"), api("GET", "categories")]); }
+    catch (e) { return alert(e.message); }
+    const amount = el("input", { type: "number", step: "0.01", min: "0.01", required: true, name: "amount", value: p.amount.toFixed(2) });
+    const account = input({ name: "accountId", type: "account" }, undefined, categories, accounts, false);
+    account.options[0].textContent = "Nenhuma (já está descontado do saldo)";
+    const other = categories.find(c => c.name === "Outros");
+    const category = input({ name: "categoryId", type: "category" }, other?.id, categories);
+    const error = el("div", { className: "bad", role: "alert" });
+    const form = el("form", {},
+      el("strong", {}, "Pagar " + p.name),
+      el("label", {}, "Valor pago", amount),
+      el("label", {}, "Pagar com a conta", account),
+      el("label", {}, "Categoria", category),
+      error,
+      el("button", { className: "primary" }, "Confirmar pagamento"),
+      el("button", { type: "button", onclick: summary }, "Cancelar"));
+    onSubmit(form, error, async () => {
+      await api("POST", p.kind + "/" + p.id + "/pay",
+        { amount: Number(amount.value), accountId: account.value, categoryId: category.value });
+      await show("dashboard");
+    });
+    card.replaceChildren(form);
+  };
+  summary();
+  return card;
 }
 
 function today() {
@@ -178,7 +217,7 @@ async function list(main, res) {
     ...(items.length ? items.map(item => el("div", { className: "card row" },
       el("div", {}, ...res.fields.map((f, n) => el("div", { className: n ? "mute" : "" },
         n ? f.label + ": " + describe(f, item[f.name], categories, accounts) : describe(f, item[f.name], categories, accounts)))),
-      el("div", {}, el("button", { onclick: () => edit(item) }, "Editar"), " ",
+      el("div", {}, !item.paidKind && el("button", { onclick: () => edit(item) }, "Editar"), " ",
         el("button", { className: "bad", onclick: () => remove(item) }, "Excluir"))))
       : [el("p", { className: "mute" }, "Nada cadastrado ainda.")]));
 }

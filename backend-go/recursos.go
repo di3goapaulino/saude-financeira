@@ -140,6 +140,9 @@ func (r Recurso) validar(in map[string]any) (Item, error) {
 // saida devolve o item com dinheiro em reais e sem o dono.
 func (r Recurso) saida(it Item) Item {
 	out := Item{"id": it["id"]}
+	if it["paidKind"] != nil {
+		out["paidKind"] = it["paidKind"]
+	}
 	for _, c := range r.Campos {
 		if c.Tipo == "money" {
 			out[c.Nome] = float64(centavos(it[c.Nome])) / 100

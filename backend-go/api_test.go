@@ -66,7 +66,7 @@ func TestFluxo(t *testing.T) {
 	h = novoApp(t, caminho).rotas()
 	_, ana = chamar(t, h, nil, "POST", "/api/auth/login", `{"email":"ana@x.com","password":"segredo123"}`, 200)
 	p, _ := chamar(t, h, ana, "GET", "/api/dashboard", "", 200)
-	if p["currentBalance"] != 6000.10 || p["monthlySubscriptions"] != 150.0 || p["pendingCommitments"] != 100.0 || p["dailyAvailableAmount"] != 203.45 {
+	if p["currentBalance"] != 6000.10 || p["monthlySubscriptions"] != 150.0 || p["pendingCommitments"] != 150.0 || p["dailyAvailableAmount"] != 201.72 {
 		t.Fatalf("painel inesperado: %v", p)
 	}
 	p, _ = chamar(t, h, bia, "GET", "/api/dashboard", "", 200)
@@ -131,4 +131,69 @@ func TestSaldo(t *testing.T) {
 	chamar(t, h, ana, "PUT", url, corpoT("50", "EXPENSE", a, "2026-12-03"), 200)
 	chamar(t, h, ana, "DELETE", url, "", 204)
 	saldo(ana, a, 1000)
+}
+
+func TestPagamentos(t *testing.T) {
+	a := novoApp(t, filepath.Join(t.TempDir(), "banco.json"))
+	h := a.rotas()
+	_, ana := chamar(t, h, nil, "POST", "/api/auth/register", `{"name":"Ana","email":"ana@x.com","password":"segredo123"}`, 200)
+	_, bia := chamar(t, h, nil, "POST", "/api/auth/register", `{"name":"Bia","email":"bia@x.com","password":"segredo123"}`, 200)
+	criar := func(rota, body string) string {
+		m, _ := chamar(t, h, ana, "POST", rota, body, 201)
+		return m["id"].(string)
+	}
+	conta := criar("/api/accounts", `{"name":"CC","bank":"B","currentBalance":5000}`)
+	emprestimo := criar("/api/loans", `{"name":"Carro","institution":"X","remainingBalance":1000,"monthlyInstallment":400,"remainingInstallments":3}`)
+	cartao := criar("/api/cards", `{"name":"C","brand":"V","limitAmount":3000,"availableLimit":2200,"closingDay":1,"dueDay":8}`)
+	assinatura := criar("/api/subscriptions", `{"name":"S","amount":50,"billingDay":1,"active":true}`)
+	var categoria string
+	a.store.ler(func(b Banco) {
+		for _, u := range b.Usuarios {
+			if u.Email == "ana@x.com" {
+				categoria = b.doUsuario("categories", u.ID)[0]["id"].(string)
+			}
+		}
+	})
+	pagar := func(c *http.Cookie, tipo, id, extra string, quer int) {
+		t.Helper()
+		chamar(t, h, c, "POST", "/api/"+tipo+"/"+id+"/pay",
+			`{"accountId":"`+conta+`","categoryId":"`+categoria+`"`+extra+`}`, quer)
+	}
+	confere := func(rota, campo string, quer float64) {
+		t.Helper()
+		m, _ := chamar(t, h, ana, "GET", rota, "", 200)
+		if m[campo] != quer {
+			t.Fatalf("%s %s = %v, esperado %v", rota, campo, m[campo], quer)
+		}
+	}
+	pagar(bia, "loans", emprestimo, "", 404)
+	pagar(ana, "cards", cartao, `,"amount":900`, 400)
+	pagar(ana, "cards", cartao, `,"amount":-1`, 400)
+	pagar(ana, "loans", emprestimo, "", 204)
+	pagar(ana, "loans", emprestimo, "", 409)
+	pagar(ana, "subscriptions", assinatura, "", 204)
+	pagar(ana, "cards", cartao, `,"amount":300`, 204)
+	confere("/api/accounts/"+conta, "currentBalance", 4250)
+	confere("/api/loans/"+emprestimo, "remainingBalance", 600)
+	confere("/api/loans/"+emprestimo, "remainingInstallments", 2)
+	confere("/api/cards/"+cartao, "availableLimit", 2500)
+	confere("/api/dashboard", "pendingCommitments", 500) // só o restante da fatura
+	confere("/api/dashboard", "monthExpense", 450)       // sem a fatura
+
+	var pagamentos []string
+	a.store.ler(func(b Banco) {
+		for _, x := range b.Itens["transactions"] {
+			pagamentos = append(pagamentos, x["id"].(string))
+		}
+	})
+	chamar(t, h, ana, "PUT", "/api/transactions/"+pagamentos[0],
+		`{"description":"x","amount":1,"type":"EXPENSE","categoryId":"`+categoria+`","date":"2026-12-03"}`, 409)
+	for _, id := range pagamentos {
+		chamar(t, h, ana, "DELETE", "/api/transactions/"+id, "", 204)
+	}
+	confere("/api/accounts/"+conta, "currentBalance", 5000)
+	confere("/api/loans/"+emprestimo, "remainingBalance", 1000)
+	confere("/api/loans/"+emprestimo, "remainingInstallments", 3)
+	confere("/api/cards/"+cartao, "availableLimit", 2200)
+	confere("/api/dashboard", "pendingCommitments", 1250)
 }

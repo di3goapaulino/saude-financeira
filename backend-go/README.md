@@ -46,6 +46,29 @@ Na raiz do repositório, na branch `mvp/go`:
 O `subtree push` envia só a pasta `backend-go`, que vira a raiz do app.
 Use um app novo; o app do backend Java não deve ser reaproveitado.
 
+## Rodar localmente com PostgreSQL
+
+Requer Go 1.24+, Docker (com o Docker Desktop aberto) e internet na primeira vez.
+
+    # Windows (PowerShell)
+    powershell -ExecutionPolicy Bypass -File .\rodar-local.ps1
+    powershell -ExecutionPolicy Bypass -File .\rodar-local.ps1 testar
+
+    # Linux / macOS
+    ./rodar-local.sh
+    ./rodar-local.sh testar
+
+Abra http://127.0.0.1:8083. Na primeira execução o script baixa o driver (pgx)
+e altera `go.mod`/`go.sum`: **faça o commit dos dois**, sem isso o deploy falha.
+
+- Banco: `127.0.0.1:5433`, usuário `saude`, senha `saude_local` (só para uso local).
+- As tabelas (`sql/001_schema.sql`) são criadas quando o app inicia.
+- Sem `DATABASE_URL`, os dados continuam em `data/banco.json`.
+  Dados desse arquivo **não são migrados** para o banco.
+- Parar o banco: `docker compose down`. Apagar os dados: `docker compose down -v`.
+- Sem Docker: crie os bancos `saude` e `saude_test` no seu PostgreSQL e defina `DATABASE_URL`.
+- O esquema não tem migrações: mudanças futuras em tabelas existentes pedirão um novo script.
+
 ## Regras do dashboard
 
 - Disponível por dia = (saldo − pendências) ÷ dias restantes no mês.
@@ -63,5 +86,5 @@ Use um app novo; o app do backend Java não deve ser reaproveitado.
 
 ## Limites do MVP
 
-Arquivo JSON em vez de MongoDB (uma instância só); sem recuperação de senha,
+PostgreSQL ou arquivo JSON, sem MongoDB; o limite de tentativas de login vale por instância; sem recuperação de senha,
 sem IR e sem IA. Não é compatível com os dados do backend Java.

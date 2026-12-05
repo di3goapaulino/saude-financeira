@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"sync"
 )
 
@@ -84,6 +85,50 @@ func (s *Store) ler(f func(Banco)) {
 	defer s.mu.Unlock()
 	f(s.banco)
 }
+
+func (s *Store) buscar(achou func(Usuario) bool) (Usuario, error) {
+	var u Usuario
+	s.ler(func(b Banco) {
+		if i := slices.IndexFunc(b.Usuarios, achou); i >= 0 {
+			u = b.Usuarios[i]
+		}
+	})
+	return u, nil
+}
+
+func (s *Store) usuarioPorID(id string) (Usuario, error) {
+	return s.buscar(func(u Usuario) bool { return u.ID == id })
+}
+
+func (s *Store) usuarioPorEmail(email string) (Usuario, error) {
+	return s.buscar(func(u Usuario) bool { return email != "" && u.Email == email })
+}
+
+func (s *Store) usuarioPorIdentidade(identidade string) (Usuario, error) {
+	return s.buscar(func(u Usuario) bool { return slices.Contains(u.Identidades, identidade) })
+}
+
+func (s *Store) criarUsuario(u Usuario, categorias []Item) error {
+	return s.alterar(func(b *Banco) error {
+		for _, x := range b.Usuarios {
+			if (u.Email != "" && x.Email == u.Email) ||
+				slices.ContainsFunc(u.Identidades, func(i string) bool { return slices.Contains(x.Identidades, i) }) {
+				return errJaExiste
+			}
+		}
+		b.Usuarios = append(b.Usuarios, u)
+		b.Itens["categories"] = append(b.Itens["categories"], categorias...)
+		return nil
+	})
+}
+
+// No arquivo, o filtro por usuário é feito pelas próprias regras (doUsuario).
+func (s *Store) lerDe(_ string, f func(Banco)) error {
+	s.ler(f)
+	return nil
+}
+
+func (s *Store) alterarDe(_ string, f func(*Banco) error) error { return s.alterar(f) }
 
 func (b Banco) doUsuario(recurso, userID string) []Item {
 	out := []Item{}

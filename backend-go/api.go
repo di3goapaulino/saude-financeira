@@ -30,7 +30,7 @@ func (f falha) Error() string { return f.msg }
 var naoEncontrado = falha{404, "Registro não encontrado"}
 
 type App struct {
-	store      *Store
+	store      Armazem
 	chave      []byte
 	agora      func() time.Time
 	seguro     bool   // cookie somente por HTTPS
@@ -91,24 +91,21 @@ func (a *App) entrar(w http.ResponseWriter, u Usuario) {
 	responder(w, 200, map[string]string{"name": u.Nome, "email": u.Email})
 }
 
-func (a *App) usuario(r *http.Request) (Usuario, bool) {
+// usuario identifica a sessão. Erro significa falha no armazenamento, não sessão inválida.
+func (a *App) usuario(r *http.Request) (Usuario, bool, error) {
 	c, err := r.Cookie("sessao")
 	if err != nil {
-		return Usuario{}, false
+		return Usuario{}, false, nil
 	}
 	id, err := validarToken(c.Value, a.chave, a.agora())
 	if err != nil {
-		return Usuario{}, false
+		return Usuario{}, false, nil
 	}
-	var u Usuario
-	a.store.ler(func(b Banco) {
-		for _, x := range b.Usuarios {
-			if x.ID == id {
-				u = x
-			}
-		}
-	})
-	return u, u.ID != ""
+	u, err := a.store.usuarioPorID(id)
+	if err != nil {
+		return Usuario{}, false, err
+	}
+	return u, u.ID != "", nil
 }
 
 // bloqueado registra a tentativa e informa se o e-mail excedeu o limite.
@@ -124,12 +121,12 @@ func (a *App) bloqueado(email string) bool {
 	return false
 }
 
-// criarUsuario grava o usuário com as categorias iniciais.
-func criarUsuario(b *Banco, u Usuario) {
-	b.Usuarios = append(b.Usuarios, u)
+func categoriasIniciais(userID string) []Item {
+	out := []Item{}
 	for _, n := range []string{"Moradia", "Alimentação", "Transporte", "Saúde", "Educação", "Lazer", "Salário", "Outros"} {
-		b.Itens["categories"] = append(b.Itens["categories"], Item{"id": novoID(), "userId": u.ID, "name": n})
+		out = append(out, Item{"id": novoID(), "userId": userID, "name": n})
 	}
+	return out
 }
 
 func (a *App) registrar(w http.ResponseWriter, r *http.Request) {
@@ -143,22 +140,17 @@ func (a *App) registrar(w http.ResponseWriter, r *http.Request) {
 	senha, _ := m["password"].(string)
 	nome, email = strings.TrimSpace(nome), strings.ToLower(strings.TrimSpace(email))
 	end, err := mail.ParseAddress(email)
-	if nome == "" || utf8.RuneCountInString(nome) > 80 || err != nil || end.Address != email ||
+	if strings.ContainsRune(nome+email, 0) || nome == "" || utf8.RuneCountInString(nome) > 80 || err != nil || end.Address != email ||
 		utf8.RuneCountInString(senha) < 8 || len(senha) > 128 {
 		falhar(w, falha{400, "Informe nome, e-mail válido e senha com pelo menos 8 caracteres"})
 		return
 	}
 	u := Usuario{ID: novoID(), Nome: nome, Email: email}
 	u.Sal, u.Hash = novaSenha(senha)
-	err = a.store.alterar(func(b *Banco) error {
-		for _, x := range b.Usuarios {
-			if x.Email == email {
-				return falha{409, "E-mail já cadastrado"}
-			}
-		}
-		criarUsuario(b, u)
-		return nil
-	})
+	err = a.store.criarUsuario(u, categoriasIniciais(u.ID))
+	if errors.Is(err, errJaExiste) {
+		err = falha{409, "E-mail já cadastrado"}
+	}
 	if err != nil {
 		falhar(w, err)
 		return
@@ -183,14 +175,11 @@ func (a *App) login(w http.ResponseWriter, r *http.Request) {
 		falhar(w, falha{429, "Muitas tentativas. Aguarde 15 minutos"})
 		return
 	}
-	var u Usuario
-	a.store.ler(func(b Banco) {
-		for _, x := range b.Usuarios {
-			if x.Email == email {
-				u = x
-			}
-		}
-	})
+	u, err := a.store.usuarioPorEmail(email)
+	if err != nil {
+		falhar(w, err)
+		return
+	}
 	// O hash é calculado mesmo sem usuário, para não revelar quais e-mails existem.
 	if !hmac.Equal(hashSenha(senha, u.Sal), u.Hash) || u.ID == "" {
 		falhar(w, falha{401, "E-mail ou senha inválidos"})
@@ -209,7 +198,7 @@ func (a *App) salvar(rec Recurso, userID, id string, in map[string]any) (Item, e
 		return nil, falha{400, err.Error()}
 	}
 	it["userId"] = userID
-	err = a.store.alterar(func(b *Banco) error {
+	err = a.store.alterarDe(userID, func(b *Banco) error {
 		posicao := -1
 		for i, x := range b.Itens[rec.Nome] {
 			if x["id"] == id && x["userId"] == userID {
@@ -259,7 +248,7 @@ func (a *App) salvar(rec Recurso, userID, id string, in map[string]any) (Item, e
 }
 
 func (a *App) excluir(rec Recurso, userID, id string) error {
-	return a.store.alterar(func(b *Banco) error {
+	return a.store.alterarDe(userID, func(b *Banco) error {
 		i := slices.IndexFunc(b.Itens[rec.Nome], func(x Item) bool { return x["id"] == id && x["userId"] == userID })
 		if i < 0 {
 			return naoEncontrado
@@ -310,7 +299,11 @@ func (a *App) rotas() http.Handler {
 
 	logado := func(rota string, h func(http.ResponseWriter, *http.Request, Usuario)) {
 		mux.HandleFunc(rota, func(w http.ResponseWriter, r *http.Request) {
-			u, ok := a.usuario(r)
+			u, ok, err := a.usuario(r)
+			if err != nil {
+				falhar(w, err)
+				return
+			}
 			if !ok {
 				falhar(w, falha{401, "Faça login"})
 				return
@@ -324,7 +317,10 @@ func (a *App) rotas() http.Handler {
 	})
 	logado("GET /api/dashboard", func(w http.ResponseWriter, _ *http.Request, u Usuario) {
 		var p Painel
-		a.store.ler(func(b Banco) { p = calcularPainel(b, u.ID, a.agora()) })
+		if err := a.store.lerDe(u.ID, func(b Banco) { p = calcularPainel(b, u.ID, a.agora()) }); err != nil {
+			falhar(w, err)
+			return
+		}
 		responder(w, 200, p)
 	})
 
@@ -340,22 +336,30 @@ func (a *App) rotas() http.Handler {
 	}
 	com("GET /api/{recurso}", func(w http.ResponseWriter, _ *http.Request, u Usuario, rec Recurso) {
 		out := []Item{}
-		a.store.ler(func(b Banco) {
+		err := a.store.lerDe(u.ID, func(b Banco) {
 			for _, it := range b.doUsuario(rec.Nome, u.ID) {
 				out = append(out, rec.saida(it))
 			}
 		})
+		if err != nil {
+			falhar(w, err)
+			return
+		}
 		responder(w, 200, out)
 	})
 	com("GET /api/{recurso}/{id}", func(w http.ResponseWriter, r *http.Request, u Usuario, rec Recurso) {
 		var out Item
-		a.store.ler(func(b Banco) {
+		err := a.store.lerDe(u.ID, func(b Banco) {
 			for _, it := range b.doUsuario(rec.Nome, u.ID) {
 				if it["id"] == r.PathValue("id") {
 					out = rec.saida(it)
 				}
 			}
 		})
+		if err != nil {
+			falhar(w, err)
+			return
+		}
 		if out == nil {
 			falhar(w, naoEncontrado)
 			return

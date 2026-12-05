@@ -4,16 +4,44 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
+	"os"
 	"path/filepath"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
 
 var hoje = time.Date(2026, 12, 3, 12, 0, 0, 0, time.UTC)
 
+// bancos já limpos neste processo, para um "reinício" no mesmo teste manter os dados.
+var preparados = map[string]bool{}
+
+// novoApp usa arquivo ou, com TEST_DATABASE_URL, um PostgreSQL de teste.
 func novoApp(t *testing.T, caminho string) *App {
-	s, err := abrirStore(caminho)
+	var s Armazem
+	var err error
+	if banco := os.Getenv("TEST_DATABASE_URL"); banco != "" {
+		endereco, erro := url.Parse(banco)
+		// Os testes apagam tudo: só rodam em banco cujo nome termina em _test.
+		if erro != nil || !strings.HasSuffix(endereco.Path, "_test") {
+			t.Fatal("TEST_DATABASE_URL deve apontar para um banco terminado em _test")
+		}
+		var pg *Postgres
+		pg, err = abrirPostgres(banco)
+		if err == nil {
+			t.Cleanup(func() { pg.db.Close() })
+			if !preparados[caminho] {
+				_, err = pg.db.Exec("TRUNCATE users CASCADE")
+				preparados[caminho] = true
+			}
+		}
+		s = pg
+	} else {
+		s, err = abrirStore(caminho)
+	}
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -147,13 +175,7 @@ func TestPagamentos(t *testing.T) {
 	cartao := criar("/api/cards", `{"name":"C","brand":"V","limitAmount":3000,"availableLimit":2200,"closingDay":1,"dueDay":8}`)
 	assinatura := criar("/api/subscriptions", `{"name":"S","amount":50,"billingDay":1,"active":true}`)
 	var categoria string
-	a.store.ler(func(b Banco) {
-		for _, u := range b.Usuarios {
-			if u.Email == "ana@x.com" {
-				categoria = b.doUsuario("categories", u.ID)[0]["id"].(string)
-			}
-		}
-	})
+	categoria = doEmail(t, a, "ana@x.com", "categories")[0]["id"].(string)
 	pagar := func(c *http.Cookie, tipo, id, extra string, quer int) {
 		t.Helper()
 		chamar(t, h, c, "POST", "/api/"+tipo+"/"+id+"/pay",
@@ -181,11 +203,9 @@ func TestPagamentos(t *testing.T) {
 	confere("/api/dashboard", "monthExpense", 450)       // sem a fatura
 
 	var pagamentos []string
-	a.store.ler(func(b Banco) {
-		for _, x := range b.Itens["transactions"] {
-			pagamentos = append(pagamentos, x["id"].(string))
-		}
-	})
+	for _, x := range doEmail(t, a, "ana@x.com", "transactions") {
+		pagamentos = append(pagamentos, x["id"].(string))
+	}
 	chamar(t, h, ana, "PUT", "/api/transactions/"+pagamentos[0],
 		`{"description":"x","amount":1,"type":"EXPENSE","categoryId":"`+categoria+`","date":"2026-12-03"}`, 409)
 	for _, id := range pagamentos {
@@ -196,4 +216,58 @@ func TestPagamentos(t *testing.T) {
 	confere("/api/loans/"+emprestimo, "remainingInstallments", 3)
 	confere("/api/cards/"+cartao, "availableLimit", 2200)
 	confere("/api/dashboard", "pendingCommitments", 1250)
+}
+
+func doEmail(t *testing.T, a *App, email, recurso string) (itens []Item) {
+	t.Helper()
+	u, err := a.store.usuarioPorEmail(email)
+	if err != nil || u.ID == "" {
+		t.Fatalf("usuário %s não encontrado: %v", email, err)
+	}
+	if err := a.store.lerDe(u.ID, func(b Banco) { itens = b.doUsuario(recurso, u.ID) }); err != nil {
+		t.Fatal(err)
+	}
+	return itens
+}
+
+// Gravações simultâneas não podem perder atualização de saldo nem pagar duas vezes.
+func TestSimultaneas(t *testing.T) {
+	a := novoApp(t, filepath.Join(t.TempDir(), "banco.json"))
+	h := a.rotas()
+	_, ana := chamar(t, h, nil, "POST", "/api/auth/register", `{"name":"Ana","email":"ana@x.com","password":"segredo123"}`, 200)
+	conta, _ := chamar(t, h, ana, "POST", "/api/accounts", `{"name":"CC","bank":"B","currentBalance":1000}`, 201)
+	assinatura, _ := chamar(t, h, ana, "POST", "/api/subscriptions", `{"name":"S","amount":100,"billingDay":1,"active":true}`, 201)
+	categoria := doEmail(t, a, "ana@x.com", "categories")[0]["id"].(string)
+	vinculo := `"accountId":"` + conta["id"].(string) + `","categoryId":"` + categoria + `"`
+
+	enviar := func(rota, body string) int {
+		req := httptest.NewRequest("POST", rota, strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		req.AddCookie(ana)
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, req)
+		return w.Code
+	}
+	var espera sync.WaitGroup
+	var pagos atomic.Int32
+	for range 10 {
+		espera.Add(2)
+		go func() {
+			defer espera.Done()
+			if s := enviar("/api/transactions", `{"description":"x","amount":1,"type":"EXPENSE","date":"2026-12-03",`+vinculo+`}`); s != 201 {
+				t.Errorf("lançamento: %d", s)
+			}
+		}()
+		go func() {
+			defer espera.Done()
+			if enviar("/api/subscriptions/"+assinatura["id"].(string)+"/pay", `{`+vinculo+`}`) == 204 {
+				pagos.Add(1)
+			}
+		}()
+	}
+	espera.Wait()
+	m, _ := chamar(t, h, ana, "GET", "/api/accounts/"+conta["id"].(string), "", 200)
+	if pagos.Load() != 1 || m["currentBalance"] != 890.0 {
+		t.Fatalf("pagamentos %d, saldo %v", pagos.Load(), m["currentBalance"])
+	}
 }

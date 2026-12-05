@@ -99,7 +99,7 @@ func (r Recurso) validar(in map[string]any) (Item, error) {
 		case "text", "select", "date", "category":
 			s, ok := v.(string)
 			s = strings.TrimSpace(s)
-			if !ok || s == "" || utf8.RuneCountInString(s) > 120 {
+			if !ok || s == "" || strings.ContainsRune(s, 0) || utf8.RuneCountInString(s) > 120 {
 				return nil, erro
 			}
 			if c.Tipo == "date" {

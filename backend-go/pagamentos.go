@@ -35,7 +35,7 @@ func itemDo(b Banco, recurso, userID string, id any) Item {
 // pagar cria a despesa e atualiza saldo, dívida ou limite numa única gravação.
 // valor zero usa o padrão: mensalidade, parcela ou total usado no cartão.
 func (a *App) pagar(userID, tipo, id, contaID, categoriaID string, valor int64) error {
-	return a.store.alterar(func(b *Banco) error {
+	return a.store.alterarDe(userID, func(b *Banco) error {
 		if tipo != "subscriptions" && tipo != "loans" && tipo != "cards" {
 			return naoEncontrado
 		}

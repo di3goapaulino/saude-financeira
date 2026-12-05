@@ -69,7 +69,7 @@ func TestLoginSocial(t *testing.T) {
 			t.Fatalf("perfil inesperado: %v", m)
 		}
 	}
-	if len(a.store.banco.Usuarios) != 1 {
+	if u, err := a.store.usuarioPorIdentidade("google:123"); err != nil || len(doEmail(t, a, u.Email, "categories")) != 8 {
 		t.Fatal("duplicou o usuário")
 	}
 	// Conta social não aceita senha.

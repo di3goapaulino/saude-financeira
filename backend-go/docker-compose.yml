@@ -1,0 +1,22 @@
+# PostgreSQL somente para desenvolvimento local (a porta nao fica exposta na rede).
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: saude
+      POSTGRES_PASSWORD: saude_local
+      POSTGRES_DB: saude
+    ports:
+      - "127.0.0.1:5433:5432"
+    volumes:
+      - dados:/var/lib/postgresql/data
+      - ./sql/dev:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      # -h 127.0.0.1: so fica saudavel depois que a inicializacao termina
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U saude -d saude"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+volumes:
+  dados:

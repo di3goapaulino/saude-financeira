@@ -217,22 +217,21 @@ func (a *App) retornoSocial(w http.ResponseWriter, r *http.Request) {
 // e unir permitiria que alguém capturasse a conta de outra pessoa.
 func (a *App) usuarioSocial(p Provedor, perfil Perfil) (Usuario, error) {
 	identidade := p.ID + ":" + perfil.ID
-	var u Usuario
-	err := a.store.alterar(func(b *Banco) error {
-		for _, x := range b.Usuarios {
-			if slices.Contains(x.Identidades, identidade) {
-				u = x
-				return nil
-			}
+	u, err := a.store.usuarioPorIdentidade(identidade)
+	if err != nil || u.ID != "" {
+		return u, err
+	}
+	nome := []rune(cmp.Or(strings.TrimSpace(perfil.Nome), "Usuário"))
+	u = Usuario{ID: novoID(), Nome: string(nome[:min(len(nome), 80)]), Email: perfil.Email,
+		Identidades: []string{identidade}}
+	err = a.store.criarUsuario(u, categoriasIniciais(u.ID))
+	if errors.Is(err, errJaExiste) {
+		// Outro retorno simultâneo pode ter criado a mesma identidade.
+		existente, erro := a.store.usuarioPorIdentidade(identidade)
+		if erro != nil || existente.ID != "" {
+			return existente, erro
 		}
-		if perfil.Email != "" && slices.ContainsFunc(b.Usuarios, func(x Usuario) bool { return x.Email == perfil.Email }) {
-			return errEmailEmUso
-		}
-		nome := []rune(cmp.Or(strings.TrimSpace(perfil.Nome), "Usuário"))
-		u = Usuario{ID: novoID(), Nome: string(nome[:min(len(nome), 80)]), Email: perfil.Email,
-			Identidades: []string{identidade}}
-		criarUsuario(b, u)
-		return nil
-	})
+		return Usuario{}, errEmailEmUso
+	}
 	return u, err
 }

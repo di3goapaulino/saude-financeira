@@ -1,4 +1,4 @@
-// MVP do saude-financeira em Go, só com a biblioteca padrão.
+// MVP do saude-financeira em Go.
 package main
 
 import (
@@ -21,6 +21,9 @@ func chaveJWT(dir string) ([]byte, error) {
 			return nil, errors.New("JWT_SECRET precisa ter pelo menos 32 caracteres")
 		}
 		return []byte(s), nil
+	}
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return nil, err
 	}
 	caminho := filepath.Join(dir, "jwt.key")
 	b, err := os.ReadFile(caminho)
@@ -45,7 +48,15 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	store, err := abrirStore(filepath.Join(dir, "banco.json"))
+	var store Armazem
+	banco := os.Getenv("DATABASE_URL")
+	if banco != "" {
+		store, err = abrirPostgres(banco)
+		log.Println("dados no PostgreSQL")
+	} else {
+		store, err = abrirStore(filepath.Join(dir, "banco.json"))
+		log.Println("dados em arquivo (defina DATABASE_URL para usar PostgreSQL)")
+	}
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -53,7 +64,7 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	app := &App{store: store, chave: chave, seguro: cfg.Seguro, temporario: cfg.Heroku,
+	app := &App{store: store, chave: chave, seguro: cfg.Seguro, temporario: cfg.Heroku && banco == "",
 		baseURL: cfg.BaseURL, provedores: provedores(os.Getenv),
 		agora: func() time.Time { return time.Now().In(local) }, tentativas: map[string][]time.Time{}}
 	rotas := app.rotas()

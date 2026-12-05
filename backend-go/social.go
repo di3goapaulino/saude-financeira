@@ -26,7 +26,6 @@ type Provedor struct {
 	Escopo                         string
 	PKCE                           bool
 	TokenPorGET                    bool // Facebook
-	TokenBasic                     bool // X
 }
 
 // Perfil é o mínimo que guardamos de quem entrou.
@@ -43,10 +42,6 @@ func provedores(env func(string) string) []Provedor {
 			AutorizarURL: "https://www.facebook.com/v26.0/dialog/oauth",
 			TokenURL:     "https://graph.facebook.com/v26.0/oauth/access_token",
 			UsuURL:       "https://graph.facebook.com/v26.0/me?fields=id,name,email"},
-		{ID: "x", Nome: "X", PKCE: true, TokenBasic: true, Escopo: "tweet.read users.read",
-			AutorizarURL: "https://x.com/i/oauth2/authorize",
-			TokenURL:     "https://api.x.com/2/oauth2/token",
-			UsuURL:       "https://api.x.com/2/users/me"},
 	}
 	ativos := []Provedor{}
 	for _, p := range todos {
@@ -86,9 +81,7 @@ func (p Provedor) perfil(ctx context.Context, codigo, retorno, verificador strin
 	if p.PKCE {
 		dados.Set("code_verifier", verificador)
 	}
-	if !p.TokenBasic {
-		dados.Set("client_secret", p.Segredo)
-	}
+	dados.Set("client_secret", p.Segredo)
 	var req *http.Request
 	var err error
 	if p.TokenPorGET {
@@ -100,9 +93,6 @@ func (p Provedor) perfil(ctx context.Context, codigo, retorno, verificador strin
 		return Perfil{}, err
 	}
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	if p.TokenBasic {
-		req.SetBasicAuth(url.QueryEscape(p.ClientID), url.QueryEscape(p.Segredo))
-	}
 	var token struct {
 		AccessToken string `json:"access_token"`
 	}
@@ -120,12 +110,11 @@ func (p Provedor) perfil(ctx context.Context, codigo, retorno, verificador strin
 	var u struct {
 		Sub, ID, Name, Email string
 		Verificado           bool `json:"email_verified"`
-		Data                 struct{ ID, Name string }
 	}
 	if err := pedirJSON(req, &u); err != nil {
 		return Perfil{}, err
 	}
-	perfil := Perfil{cmp.Or(u.Sub, u.ID, u.Data.ID), cmp.Or(u.Name, u.Data.Name), strings.ToLower(u.Email)}
+	perfil := Perfil{cmp.Or(u.Sub, u.ID), u.Name, strings.ToLower(u.Email)}
 	if p.ID == "google" && !u.Verificado {
 		perfil.Email = ""
 	}
